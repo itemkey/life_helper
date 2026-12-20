@@ -35,6 +35,7 @@ def home_keyboard() -> InlineKeyboardMarkup:
         inline_keyboard=[
             [InlineKeyboardButton(text="Открыть списки", callback_data="lists")],
             [InlineKeyboardButton(text="Создать список", callback_data="new")],
+            [InlineKeyboardButton(text="🎅 Тайный Санта", callback_data="santa")],
             [InlineKeyboardButton(text="Возможности", callback_data="help")],
         ]
     )

@@ -16,7 +16,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import ListViewMessage, ShoppingItem
 from app.services import audit, shopping
 from app.services.access import AccessLevel
-from app.services.errors import AccessDenied, LifeHelperError, ListNotFound, ValidationError
+from app.services.errors import AccessDenied, LifeHelperError, ValidationError
+from app.tgbot.common import (
+    _answer_callback, _ensure_user, _handle_service_error, _is_callback_target, _send_or_edit,
+)
 from app.tgbot.keyboards import (
     EXPENSE_DELETE_PAGE_SIZE,
     access_settings_keyboard,
@@ -63,6 +66,7 @@ from app.tgbot.keyboards import (
     shopping_category_select_keyboard,
     uncategorized_keyboard,
 )
+from app.tgbot.santa import join_santa
 from app.tgbot.states import ShoppingListStates
 from app.tgbot.texts import (
     HELP_TEXT,
@@ -88,50 +92,6 @@ from app.tgbot.texts import (
 
 router = Router(name="shopping")
 logger = logging.getLogger(__name__)
-
-
-async def _ensure_user(session: AsyncSession, event_user: Any) -> int:
-    session.info["audit_actor_id"] = int(event_user.id)
-    user = await shopping.upsert_user(session, event_user)
-    return user.id
-
-
-async def _answer_callback(query: CallbackQuery, text: str | None = None, *, show_alert: bool = False) -> None:
-    try:
-        await query.answer(text=text, show_alert=show_alert)
-    except TelegramBadRequest:
-        pass
-
-
-def _is_callback_target(target: Any) -> bool:
-    return isinstance(target, CallbackQuery) or (
-        hasattr(target, "answer")
-        and hasattr(target, "data")
-        and hasattr(target, "message")
-    )
-
-
-async def _send_or_edit(
-    target: Message | CallbackQuery,
-    text: str,
-    *,
-    reply_markup: Any = None,
-    ack: bool = True,
-) -> Any | None:
-    if _is_callback_target(target):
-        if ack:
-            await _answer_callback(target)
-        if target.message is None:
-            return None
-        try:
-            result = await target.message.edit_text(text, reply_markup=reply_markup)
-            return result if isinstance(result, Message) else target.message
-        except TelegramBadRequest as error:
-            if "message is not modified" in str(error).lower():
-                return target.message
-            return await target.message.answer(text, reply_markup=reply_markup)
-
-    return await target.answer(text, reply_markup=reply_markup)
 
 
 def _parse_id(value: str | None, prefix: str) -> int | None:
@@ -652,18 +612,6 @@ async def _show_manage_members(
     )
 
 
-async def _handle_service_error(target: Message | CallbackQuery, error: Exception) -> None:
-    if isinstance(error, (AccessDenied, ListNotFound, ValidationError)):
-        text = str(error)
-    else:
-        text = "Что-то пошло не так. Попробуй еще раз."
-
-    if _is_callback_target(target):
-        await _answer_callback(target, text, show_alert=True)
-    else:
-        await target.answer(text)
-
-
 def _is_stale_edit_error(error: TelegramBadRequest) -> bool:
     text = str(error).lower()
     stale_markers = (
@@ -744,9 +692,17 @@ async def _broadcast_public_list_update(
 
 
 @router.message(CommandStart())
-async def cmd_start(message: Message, command: CommandObject, session: AsyncSession) -> None:
+async def cmd_start(
+    message: Message, command: CommandObject, session: AsyncSession, state: FSMContext | None = None
+) -> None:
     user_id = await _ensure_user(session, message.from_user)
     args = (command.args or "").strip()
+
+    if args.startswith("santa_"):
+        if state is not None:
+            await state.clear()
+        await join_santa(message, session, user_id, args.removeprefix("santa_"))
+        return
 
     if args.startswith("list_"):
         token = args.removeprefix("list_")
