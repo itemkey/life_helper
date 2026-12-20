@@ -12,6 +12,7 @@ from app.config import load_settings
 from app.db.session import build_engine, build_session_factory
 from app.tgbot.handlers import router
 from app.tgbot.middleware import DbSessionMiddleware
+from app.tgbot.santa import router as santa_router
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +40,7 @@ async def main() -> None:
     )
     dispatcher = Dispatcher()
     dispatcher.update.middleware(DbSessionMiddleware(session_factory))
+    dispatcher.include_router(santa_router)
     dispatcher.include_router(router)
     allowed_updates = dispatcher.resolve_used_update_types()
 
@@ -49,6 +51,7 @@ async def main() -> None:
             BotCommand(command="help", description="Помощь"),
             BotCommand(command="lists", description="Все списки"),
             BotCommand(command="new", description="Создать список"),
+            BotCommand(command="santa", description="Тайный Санта"),
             BotCommand(command="cancel", description="Отменить ввод"),
         ]
     )

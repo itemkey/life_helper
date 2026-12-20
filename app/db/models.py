@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import (
+    BigInteger, Boolean, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint,
+    Index, Integer, String, Text, UniqueConstraint, false, func,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -44,6 +47,31 @@ class User(TimestampMixin, Base):
         back_populates="user",
         cascade="all, delete-orphan",
     )
+
+
+class SantaGame(Base):
+    __tablename__ = "santa_games"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    host_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    invite_token: Mapped[str] = mapped_column(String(32), unique=True)
+    round_no: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+
+class SantaMember(Base):
+    __tablename__ = "santa_members"
+    __table_args__ = (
+        CheckConstraint("recipient_id <> user_id", name="not_self"),
+        UniqueConstraint("game_id", "recipient_id", name="uq_santa_members_recipient"),
+        ForeignKeyConstraint(
+            ["game_id", "recipient_id"], ["santa_members.game_id", "santa_members.user_id"]
+        ),
+    )
+
+    game_id: Mapped[int] = mapped_column(Integer, ForeignKey("santa_games.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"), primary_key=True, index=True)
+    recipient_id: Mapped[int | None] = mapped_column(BigInteger)
+    notified: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class ShoppingList(TimestampMixin, Base):
